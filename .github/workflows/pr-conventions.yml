@@ -1,0 +1,621 @@
+# 再利用ワークフロー: PRの規約チェック(タイトル・ブランチ名・本文・サイズ)とラベル付け
+# 呼び出し側: jobs.<id>.uses: aikuwahara/.github/.github/workflows/pr-conventions.yml@v1
+# 規約の正本: https://github.com/aikuwahara/.github/blob/main/CONVENTIONS.md
+name: pr-conventions
+
+on:
+  workflow_call:
+    inputs:
+      max-subject-length:
+        description: 件名(型の後ろ)の最大文字数
+        type: number
+        default: 60
+      warn-lines:
+        description: この行数(追加+削除)を超えたら分割を促す警告を出す。サイズのラベルの境界(100/400/1000行)は変わらない
+        type: number
+        default: 400
+      min-checked-items:
+        description: セルフチェックでチェック済みであるべき最低の項目数(既定のPRテンプレートは7項目)
+        type: number
+        default: 7
+      two-stage:
+        description: develop→main の2段構成なら true。main へのPRは develop からだけ受け付ける
+        type: boolean
+        default: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: 規約チェック
+        id: conv
+        # PRのタイトル・本文・ブランチ名は信頼できない入力なので、式を run に直接埋め込まず環境変数で渡す
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          ADDITIONS: ${{ github.event.pull_request.additions }}
+          DELETIONS: ${{ github.event.pull_request.deletions }}
+          MAX_SUBJECT: ${{ inputs.max-subject-length }}
+          WARN_LINES: ${{ inputs.warn-lines }}
+          MIN_CHECKED: ${{ inputs.min-checked-items }}
+          TWO_STAGE: ${{ inputs.two-stage }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          TYPES = ("feat", "fix", "docs", "refactor", "test", "chore", "ci")
+          SECTIONS = ("問題", "変更", "テスト", "セルフチェック")
+          EXEMPT_BOTS = ("dependabot[bot]",)  # タイトルと本文を自動で作るボットだけ。ほかの [bot] は免除しない
+          JA = re.compile(r"[぀-ヿ㐀-鿿ｦ-ﾟ]")
+
+          title = (os.environ.get("PR_TITLE") or "").strip()
+          body = (os.environ.get("PR_BODY") or "").replace("\r\n", "\n").replace("\r", "\n")
+          head = os.environ.get("HEAD_REF") or ""
+          base = os.environ.get("BASE_REF") or ""
+          author = os.environ.get("PR_AUTHOR") or ""
+          lines = int(os.environ.get("ADDITIONS") or 0) + int(os.environ.get("DELETIONS") or 0)
+          max_subject = int(os.environ.get("MAX_SUBJECT") or 60)
+          warn_lines = int(os.environ.get("WARN_LINES") or 400)
+          min_checked = int(os.environ.get("MIN_CHECKED") or 7)
+          two_stage = (os.environ.get("TWO_STAGE") or "").lower() == "true"
+          exempt = author in EXEMPT_BOTS
+          errors, warnings = [], []
+
+          # 1. タイトル: <型>[(範囲)][!]: <件名>
+          pr_type = ""
+          m = re.fullmatch(r"(?P<type>[a-z]+)(?:\((?P<scope>[a-z0-9][a-z0-9-]*)\))?(?P<bang>!)?: (?P<subject>\S.*)", title)
+          if not m:
+              if re.match(r"[A-Za-z]+(?:\([^)]*\))?!?：", title):
+                  errors.append("タイトルのコロンは半角の「: 」にしてください(例: feat: 検索に絞り込みを追加)")
+              elif re.match(r"[a-z]+!\(", title):
+                  errors.append("互換性を壊す変更の「!」は、範囲の後ろに付けてください(例: feat(api)!: 設定の形式を変える)")
+              elif re.match(r"[a-z]+\([^)]*\)", title):
+                  errors.append("範囲(scope)は半角英小文字・数字・ハイフンで書いてください(例: fix(api): 401のときログイン画面に戻す)")
+              else:
+                  errors.append("タイトルは「<型>: <件名>」の形にしてください(例: feat: 検索に絞り込みを追加)")
+          else:
+              pr_type = m["type"]
+              subject = m["subject"].rstrip()
+              if pr_type not in TYPES:
+                  errors.append(f"型「{pr_type}」は使えません。使える型: {', '.join(TYPES)}")
+                  pr_type = ""
+              if not exempt:
+                  if not JA.search(subject):
+                      errors.append("件名は日本語で書いてください")
+                  if len(subject) > max_subject:
+                      errors.append(f"件名が長すぎます({len(subject)}字。上限{max_subject}字)")
+              if subject.endswith(("。", "．", "｡")) or (subject.endswith(".") and not subject.endswith("..")):
+                  errors.append("件名の末尾に句点を付けないでください")
+
+          # 2. ブランチ名: <型>/[issue番号-]<短い説明>(説明は半角英小文字・数字・ハイフンで、英字を1文字以上含む)
+          desc = r"(?:[0-9]+-)?(?=[a-z0-9-]*[a-z])[a-z0-9]+(?:-[a-z0-9]+)*"
+          if head == "develop" and base == "main":
+              pass  # 2段構成のリリースPR
+          elif exempt and head.startswith("dependabot/"):
+              pass
+          elif not re.fullmatch(r"(?:%s)/%s" % ("|".join(TYPES), desc), head):
+              errors.append(f"ブランチ名「{head}」は規約外です。「<型>/<短い説明>」にしてください(例: feat/123-search-filter)。説明は半角英小文字・数字・ハイフンで、英字を1文字以上含める")
+          if two_stage and base == "main" and head != "develop":
+              errors.append("このリポジトリは develop→main の2段構成です。作業ブランチのPRは develop に向けてください")
+
+          # 3. 本文: 4つの見出しが1つずつあり、中身が空でなく、セルフチェックが全部チェック済み
+          #    本文は GitHub(cmark-gfm)の表示に合わせて読む(read_body)。コードブロック・HTMLブロック・HTMLコメントの中の見出しと
+          #    チェック項目は数えない。コードブロックとHTMLブロックは、中身が表示されるなら節の中身に数える。字下げの基準はリスト
+          #    項目の本文の桁。生のまま出た閉じていない「<!--」から次の生の「-->」までは表示されない(GitHub の HTML の処理)。
+          #    表と引用(>)は段落と同じく読むが、すぐ下の行で見出しの下線にならない。引用の中の見出しとチェック項目は読まない(近似)
+          from html import unescape
+
+          HTML1 = re.compile(r"<(?:script|pre|style|textarea)(?:[\s>]|$)", re.I)
+          HTML1_END = re.compile(r"</(?:script|pre|style|textarea)>", re.I)
+          HTML6 = re.compile(r"</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|"
+                             r"dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|"
+                             r"menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|"
+                             r"track|ul)(?:\s|/?>|$)", re.I)
+          HTML7 = re.compile(r"(?:<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?)*\s*/?>"
+                             r"|</[A-Za-z][A-Za-z0-9-]*\s*>)\s*$")
+          RAW = ((re.compile(r"<\?"), "?>"), (re.compile(r"<!\[CDATA\["), "]]>"), (re.compile(r"<![A-Z]"), ">"))  # 処理命令・CDATA・宣言(中身は表示されない)
+          ATX = re.compile(r"(#{1,6})(?:[ ]+|$)")
+          FENCE = re.compile(r"(`{3,}|~{3,})(.*)$")
+          HR = re.compile(r"(?:(?:\*[ ]*){3,}|(?:-[ ]*){3,}|(?:_[ ]*){3,})$")
+          SETEXT = re.compile(r"(?:=+|-+)[ ]*$")
+          MARK = re.compile(r"([-*+]|[0-9]{1,9}[.)])([ ]+|$)")
+          HOPEN = re.compile(r"<h([1-6])(?:\s[^<>]*)?>", re.I)  # HTMLの見出しの開きタグ
+          DELIM = re.compile(r"\|?[ ]*:?-+:?[ ]*(?:\|[ ]*:?-+:?[ ]*)*\|?[ ]*$")  # 表の区切り行
+          REFDEF = re.compile(r"\[\^[^\]]+\]:|\[[^\]]+\]:[ \t]*(?:<[^<>]*>|[^\s<>]\S*)(?:[ \t]+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?[ \t]*$")  # 参照・脚注の定義
+          WRAP = re.compile(r"(\*{1,3}|_{1,3}|`+)(.+)\1$|\[(.+)\]\([^()]*\)$")  # 見出しの文字全体を囲む装飾(太字・斜体・コード・リンク)
+
+
+          def skip_code(s, i):
+              # s[i] から始まるインラインコードの終わりの位置(閉じていなければ、バッククォートの並びの後ろ)
+              n = len(re.match(r"`+", s[i:]).group())
+              m = re.compile(r"(?<!`)`{%d}(?!`)" % n).search(s, i + n)
+              return m.end() if m else i + n
+
+
+          def strip_comments(s):
+              # 1行の中で閉じた HTML コメントを消す(インラインコードの中の <!-- はコメントにならない。「<!-->」も閉じたコメント)
+              res, i = [], 0
+              while i < len(s):
+                  if s.startswith("<!--", i):
+                      j = s.find("-->", i + 2)
+                      if j < 0:
+                          res.append(s[i:])
+                          break
+                      i = j + 3
+                  elif s[i] == "`":
+                      j = skip_code(s, i)
+                      res.append(s[i:j])
+                      i = j
+                  else:
+                      res.append(s[i])
+                      i += 1
+              return "".join(res)
+
+
+          def comment_end(s):
+              # 行内の最初の完全なコメント「<!--…-->」の終わりの位置(インラインコードの外。なければ -1)
+              i = 0
+              while i < len(s):
+                  if s.startswith("<!--", i):
+                      j = s.find("-->", i + 2)
+                      return j + 3 if j >= 0 else -1
+                  i = skip_code(s, i) if s[i] == "`" else i + 1
+              return -1
+
+
+          def raw_html(hidden, s):
+              # 生のまま出るHTMLの1行を読み、(コメントの外の文字, 行の終わりでコメントの中か) を返す。hidden: 行の始まりでコメントの中か
+              res, i = [], 0
+              while True:
+                  if hidden:
+                      j = s.find("-->", i)
+                      if j < 0:
+                          return "".join(res), True
+                      i, hidden = j + 3, False
+                  else:
+                      j = s.find("<!--", i)
+                      if j < 0:
+                          res.append(s[i:])
+                          return "".join(res), False
+                      res.append(s[i:j])
+                      i, hidden = j + 2, True
+
+
+          def html_shows(vis):
+              return bool(re.search(r"<img\b", vis, re.I) or unescape(re.sub(r"<[^<>]*>", "", vis)).strip())
+
+
+          def visible(s):
+              # 行内の文字が表示されるか(閉じたコメント、文字参照だけの空白、文字のないリンク、行頭の「>」は表示されない)
+              t = re.sub(r"\[\]\([^()\s]*\)", "", strip_comments(s)).lstrip()
+              while t.startswith(">"):
+                  t = t[1:].lstrip()
+              return bool(unescape(t).strip())
+
+
+          def heading_text(s):
+              # 「## 文字 ##」の後ろの # の並び(前に空白があるときだけ)を外す。長い行でも時間が伸びないように正規表現を使わない
+              t = s.rstrip(" ")
+              u = t.rstrip("#")
+              if u != t and (not u or u.endswith(" ")):
+                  t = u
+              return plain(t)
+
+
+          def plain(t):
+              # 見出しの表示される文字: コメントとタグを消し、全体を囲む装飾(**問題** や `テスト`、[問題](…))を外す
+              t = unescape(re.sub(r"<[^<>]*>", "", strip_comments(t))).strip()
+              while True:
+                  m = WRAP.fullmatch(t)
+                  if not m:
+                      return t
+                  t = (m.group(2) if m.group(2) is not None else m.group(3)).strip()
+
+
+          def task(rest):
+              # リスト項目の本文がチェック項目なら、チェック済みか(True/False)を返す。「[x]」の後ろに空白(全角空白・NBSP も可)が要る。
+              # 行末の半角の空白とタブは消えるので、それだけなら項目にならない
+              m = re.match(r"\[([ xX])\]", rest)
+              if m:
+                  t = rest[3:].rstrip(" \t")
+                  if t and t[0].isspace():
+                      return m.group(1) in "xX"
+              return None
+
+
+          def raw_start(s):
+              # 処理命令・CDATA・宣言のブロックの始まりなら、その終わりの文字列を返す
+              for start_re, end in RAW:
+                  if start_re.match(s):
+                      return end
+              return None
+
+
+          def starts_block(s, rel):
+              # リスト項目の外に出た行が、新しいブロックを始めるか(始めない行は、リスト項目の中の段落の続きになる)。
+              # GitHub(cmark-gfm)と同じく、ここでは段落への割り込みの制限をかけない
+              if rel >= 4:
+                  return False
+              f = FENCE.match(s)
+              return bool(ATX.match(s) or HR.match(s) or s.startswith(("<!--", ">")) or HTML1.match(s) or HTML6.match(s)
+                          or HTML7.match(s) or raw_start(s) or MARK.match(s) or (f and not (f.group(1)[0] == "`" and "`" in f.group(2))))
+
+
+          def interrupts(s, rel):
+              # 段落を終わらせて新しいブロックを始める行か(段落への割り込みの制限つき)
+              if rel >= 4:
+                  return False
+              m, f = MARK.match(s), FENCE.match(s)
+              return bool(ATX.match(s) or HR.match(s) or s.startswith(("<!--", ">")) or HTML1.match(s) or HTML6.match(s) or raw_start(s)
+                          or (f and not (f.group(1)[0] == "`" and "`" in f.group(2)))
+                          or (m and s[m.end():].strip() and (m.group(1)[-1] not in ".)" or int(m.group(1)[:-1]) == 1)))
+
+
+          def cells(s):
+              # 表の行のセルの数
+              s = s.strip()
+              s = s[1:] if s.startswith("|") else s
+              s = s[:-1] if s.endswith("|") and not s.endswith("\\|") else s
+              return len(re.split(r"(?<!\\)\|", s))
+
+
+          def read_body(text):
+              # 本文を [種類, 値, 段落の桁] の並びにする。種類: h(見出し。値は (レベル, 文字, 下線の形か))/ task(チェック項目。値は
+              # チェック済みか)/ text(表示される中身)/ empty(空行・空のリスト項目・区切り線・表示されないものなど)
+              if text.startswith("﻿"):
+                  text = text[1:]
+              out, lists, blk, para = [], [], None, None  # lists: 開いているリスト項目の本文の桁 / blk: 開いているブロック / para: 段落の桁
+              maybe = None  # 「- [x]」だけの項目。次の行でブロックが始まるときだけチェック項目になる(GitHub の動き)
+              start = 0  # 今の段落が out のどこから始まったか(下線の見出しは、その段落だけを見出しに変える)
+              pkind, last = "p", ""  # 開いている段落の種類(p: 段落 / quote: 引用 / table: 表)と、その最後の行(表の見出し行の候補)
+              fresh = None  # 印だけの行で始まったリスト項目の桁。次の行が空行なら、その項目は終わる
+              hidden = False  # 生のまま出た閉じていない「<!--」の後ろ(次の生の「-->」まで表示されない)
+              qraw = False  # 引用の中で始まった、閉じていないコメントの続き
+              phidden = False  # 今の段落が、隠れている間に始まったか
+              prefdef = False  # 今の段落が、参照・脚注の定義の行だけか
+
+              def emit(kind, value, col):
+                  out.append(["empty", None, None] if hidden and kind != "empty" else [kind, value, col])
+
+              def close():
+                  nonlocal blk
+                  if blk.get("h"):
+                      out.append(["h", (blk["h"][0], plain(" ".join(blk["h"][1])), False), None])
+                  out.append(["text" if blk["shows"] else "empty", None, None])
+                  blk = None
+
+              def html_line(vis):
+                  # HTMLブロックの1行(コメントの外の文字)を読む。<h1>〜<h6> は見出しとして読む(GitHub でも見出しとして表示される)
+                  i = 0
+                  while True:
+                      if blk.get("h") is None:
+                          m = HOPEN.search(vis, i)
+                          blk["shows"] = blk["shows"] or html_shows(vis[i:m.start()] if m else vis[i:])
+                          if not m:
+                              return
+                          out.append(["text" if blk["shows"] else "empty", None, None])
+                          blk["shows"], blk["h"], i = False, (int(m.group(1)), []), m.end()
+                      else:
+                          level, parts = blk["h"]
+                          m = re.compile(r"</h%d\s*>" % level, re.I).search(vis, i)
+                          parts.append(vis[i:m.start()] if m else vis[i:])
+                          if not m:
+                              return
+                          out.append(["h", (level, plain(" ".join(parts)), False), None])
+                          blk["h"], i = None, m.end()
+
+              def inline(s):
+                  # 行内の文字(段落・表・見出しの中)が表示されるか。コメントの中なら、行内の完全なコメントの終わりから後ろだけを見る
+                  nonlocal hidden
+                  if hidden:
+                      e = comment_end(s)
+                      if e < 0:
+                          return False
+                      hidden = False
+                      s = s[e:]
+                  return visible(s)
+
+              for raw in text.split("\n"):
+                  line = raw.expandtabs(4)
+                  indent = len(line) - len(line.lstrip(" "))
+                  blank = not line.strip(" \t")  # 空行は空白とタブだけの行(全角空白・NBSP だけの行は空行でない)
+                  seen = bool(line.strip())  # 表示される文字があるか
+                  if maybe:
+                      k, inner, checked = maybe
+                      s0 = line[indent:]
+                      if not blank and indent >= inner and not SETEXT.match(s0) and interrupts(s0, indent - inner) and out[k][0] == "text":
+                          out[k] = ["task", checked, inner]
+                      maybe = None
+                  first, fresh = fresh, None  # first: 印だけの行で始まった項目の、最初の行か(その行もチェック項目になりうる)
+                  if first is not None and blank and lists and lists[-1] == first:
+                      lists.pop()  # 印だけの行で始まった項目は、すぐ下が空行なら終わる
+                  if blk and not blank and indent < blk["col"]:
+                      close()  # リスト項目が終わったので、中のブロックも終わる。この行はふつうに読む
+                  if blk:
+                      k = blk["kind"]
+                      if k == "fence":
+                          m = re.match(r" *(`{3,}|~{3,}) *$", line)
+                          if m and indent - blk["col"] <= 3 and m.group(1)[0] == blk["end"][0] and len(m.group(1)) >= len(blk["end"]):
+                              close()
+                          else:
+                              blk["shows"] = blk["shows"] or (seen and not hidden)
+                          continue
+                      if k in ("comment", "html"):
+                          if k == "html" and blank:
+                              close()
+                              out.append(["empty", None, None])
+                              continue
+                          vis, hidden = raw_html(hidden, line)
+                          if k == "html":
+                              html_line(vis)
+                          else:
+                              blk["shows"] = blk["shows"] or html_shows(vis)
+                          if k == "comment" and "-->" in line:
+                              close()
+                          continue
+                      if k == "html1":
+                          blk["shows"] = blk["shows"] or (seen and not hidden)
+                          if hidden and "-->" in line:
+                              hidden = False
+                          if HTML1_END.search(line):
+                              close()
+                          continue
+                      if k == "raw":
+                          if blk["end"] in line:
+                              close()
+                          continue
+                      if blank or indent - blk["col"] >= 4:  # 字下げのコードブロック
+                          blk["shows"] = blk["shows"] or (seen and not hidden)
+                          continue
+                      close()
+                  if blank:
+                      out.append(["empty", None, None])
+                      para, qraw = None, False
+                      continue
+                  if lists and indent < lists[-1]:
+                      outer = next((x for x in reversed(lists) if x <= indent), 0)
+                      if para is not None and not starts_block(line[indent:], indent - outer):
+                          emit("text" if inline(line[indent:]) else "empty", line[indent:], para)  # 前の段落の続き(字下げが浅くても、項目の中の段落が続く)
+                          continue
+                      while lists and indent < lists[-1]:
+                          lists.pop()
+                      if para is not None and para > outer:
+                          para = None
+                  c = lists[-1] if lists else 0
+                  col, s = indent, line[indent:]
+                  nest = 0
+                  while True:
+                      rel = col - c
+                      if rel >= 4:
+                          if para is None:
+                              blk = {"kind": "code", "col": c, "shows": not hidden}
+                          else:
+                              emit("text" if inline(s) else "empty", s, para)
+                          break
+                      if para == c and pkind == "p" and SETEXT.match(s) and prefdef:  # 参照の定義だけの段落の下の下線は、ふつうの文になる
+                          emit("text", s, c)
+                          prefdef = False
+                          break
+                      if para == c and pkind == "p" and SETEXT.match(s):  # 段落のすぐ下の === / --- は、その段落(「- [x] 文」も含む)を見出しに変える
+                          texts = [e[1] or "" for e in out[start:] if e[0] == "text"]
+                          del out[start:]
+                          if not phidden:
+                              out.append(["h", (1 if s[0] == "=" else 2, plain(" ".join(t.strip() for t in texts)), True), None])
+                          else:
+                              out.append(["empty", None, None])
+                          para = None
+                          break
+                      if para == c and pkind == "p" and "|" in s and DELIM.match(s) and cells(s) == cells(last):
+                          pkind = "table"  # 段落の最後の行を見出し行にした表(区切り行の列数が同じとき)
+                          out.append(["empty", None, None])
+                          break
+                      cont = para == c and pkind != "p"  # 表・引用の続きの行の候補(段落への割り込みの制限はかからない)
+                      para_here = para == c and pkind == "p"
+                      para = None
+                      if HR.match(s):
+                          out.append(["empty", None, None])
+                          break
+                      m = ATX.match(s)
+                      if m:
+                          if hidden:  # 見出しの始まりがコメントの中にあるので、見出しにならない(行内のコメントで隠れが終われば、その後ろは中身)
+                              out.append(["text" if inline(s[m.end():]) else "empty", None, None])
+                          else:
+                              out.append(["h", (len(m.group(1)), heading_text(s[m.end():]), False), None])
+                          break
+                      m = FENCE.match(s)
+                      if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+                          blk = {"kind": "fence", "end": m.group(1), "col": c, "shows": False}
+                          break
+                      if s.startswith("<!--"):
+                          vis, hidden = raw_html(hidden, s)
+                          if "-->" in s[2:]:
+                              out.append(["text" if html_shows(vis) else "empty", None, None])
+                          else:
+                              blk = {"kind": "comment", "col": c, "shows": False}
+                          break
+                      if HTML1.match(s):
+                          blk = {"kind": "html1", "col": c, "shows": not hidden}
+                          if HTML1_END.search(s):
+                              close()
+                          break
+                      end = raw_start(s)
+                      if end:
+                          blk = {"kind": "raw", "end": end, "col": c, "shows": False}
+                          if end in s[2:]:
+                              close()
+                          break
+                      if HTML6.match(s) or (not para_here and HTML7.match(s)):
+                          vis, hidden = raw_html(hidden, s)
+                          blk = {"kind": "html", "col": c, "shows": False, "h": None}
+                          html_line(vis)
+                          break
+                      m = MARK.match(s)
+                      rest = s[m.end():] if m else ""
+                      if m and not (para_here and (not rest.strip() or (m.group(1)[-1] in ".)" and int(m.group(1)[:-1]) != 1))):
+                          gap = len(m.group(2))
+                          inner = col + len(m.group(1)) + (gap if 1 <= gap <= 4 and rest.strip() else 1)
+                          lists.append(inner)
+                          pkind = "p"
+                          if not rest.strip():
+                              out.append(["empty", None, None])
+                              fresh = inner
+                              break
+                          if gap > 4:  # 印の後ろの空白が5つ以上なら、項目の中の字下げのコードブロック
+                              blk = {"kind": "code", "col": inner, "shows": not hidden}
+                              break
+                          t = task(rest)
+                          if t is not None:
+                              start, phidden, prefdef = len(out), hidden, False
+                              if hidden:
+                                  out.append(["text" if inline(rest[3:]) else "empty", None, None])
+                              else:
+                                  out.append(["task", t, inner])
+                              para, last = inner, rest
+                              break
+                          t = re.match(r"\[([ xX])\][ ]*$", rest)
+                          if t:
+                              start, phidden = len(out), hidden
+                              maybe = (start, inner, t.group(1) in "xX")
+                              emit("text", rest, inner)
+                              para = inner
+                              break
+                          c, col, s = inner, inner, rest
+                          nest += 1
+                          if nest >= 100:  # 1行に印が並びすぎる本文で時間が伸びないように、残りは文として読む(GitHub も約100段より深い入れ子は表示しない)
+                              emit("text" if inline(s) else "empty", s, c)
+                              para, last = c, s
+                              break
+                          continue
+                      quote = s.startswith(">")
+                      if not quote:
+                          qraw = False
+                      if not para_here and not cont:
+                          start, phidden = len(out), hidden
+                          pkind = "quote" if quote else "p"
+                      elif quote and pkind == "p":
+                          pkind = "quote"
+                      body_text = s
+                      if quote:  # 引用の中の、行の先頭のコメントは生のHTMLとして出る(閉じていないと、後ろが表示されない)
+                          q = s
+                          while q.startswith(">"):
+                              q = q[1:].lstrip(" ")
+                          if q.startswith("<!--") or qraw:
+                              vis, hidden = raw_html(hidden, q)
+                              qraw = hidden
+                              emit("text" if html_shows(vis) else "empty", s, c)
+                              para, last = c, s
+                              break
+                      if not para_here and not cont and c == first and task(s) is not None:
+                          if hidden:
+                              out.append(["text" if inline(s[3:]) else "empty", None, None])
+                          else:
+                              out.append(["task", task(s), c])
+                          para, last, prefdef = c, s, False
+                          break
+                      if not para_here and not cont and REFDEF.match(s):
+                          shown = False  # 参照・脚注の定義だけの段落は表示されない
+                          prefdef = True
+                      else:
+                          shown = inline(body_text)
+                          prefdef = prefdef and para_here and bool(REFDEF.match(s))
+                      emit("text" if shown else "empty", s, c)
+                      para, last = c, s
+                      break
+              if blk:
+                  close()
+              return out
+
+
+          if not exempt:
+              items = read_body(body)
+              found, sec = {}, None
+              for kind, value, _ in items:
+                  if kind == "h" and value[0] <= 2:
+                      if sec is not None and not sec["shows"] and value[2]:
+                          sec["setext"] = True  # 中身になるはずの文が、すぐ下の「-」「---」「===」で見出しに変わった
+                      sec = None
+                      if value[0] == 2:
+                          sec = {"shows": False, "checked": 0, "unchecked": 0, "setext": False}
+                          found.setdefault(value[1], []).append(sec)
+                      continue
+                  if sec is not None and kind != "empty":
+                      sec["shows"] = True
+                      if kind == "task":
+                          sec["checked" if value else "unchecked"] += 1
+              for s in SECTIONS:
+                  got = found.get(s, [])
+                  name = re.escape(s)
+                  if not got:
+                      hint = ""
+                      if re.search(r"^[ \t]*##[ \t]+%s[ \t#]*$" % name, body, re.M):
+                          hint = "(「## %s」の行はありますが、コードブロック・HTML・コメントの中か、字下げが深いため、GitHub では見出しとして表示されません)" % s
+                      elif re.search(r"^[ \t]*(?:##|＃＃)[ \t　]+%s[ \t　#]*$" % name, body, re.M):
+                          hint = "(「##」と見出しの文字の間は、半角の空白にしてください)"
+                      errors.append(f"本文に見出し「## {s}」がありません{hint}")
+                  elif len(got) > 1:
+                      errors.append(f"見出し「## {s}」が{len(got)}つあります。1つにまとめてください")
+                  elif not got[0]["shows"]:
+                      hint = "(文のすぐ下の「-」や「---」の行は、その文を見出しに変えます。間に空行を入れるか、その行を消してください)" if got[0]["setext"] else ""
+                      errors.append(f"「## {s}」の中身が空です{hint}")
+              if found.get("セルフチェック"):
+                  unchecked = sum(x["unchecked"] for x in found["セルフチェック"])
+                  checked = sum(x["checked"] for x in found["セルフチェック"])
+                  if unchecked:
+                      errors.append(f"セルフチェックに未チェックの項目が{unchecked}個あります(当てはまらない項目は「該当なし」と書いてチェックする)")
+                  if checked < min_checked:
+                      hint = ""
+                      if re.search(r"^[ \t]*(?:[-*+]|[0-9]+[.)])[ \t]+\[[ xX]\](?:[ \t]*$|\S)", body, re.M):
+                          hint = "。「[x]」の後ろに空白と文字がない行は、GitHub ではチェック項目になりません"
+                      elif re.search(r"^[ \t]*(?:[-*+]|[0-9]+[.)])[ \t]+(?:\[[ｘＸ　]\]|［[ xXｘＸ　]］)", body, re.M):
+                          hint = "。「[x]」は、半角の角かっこと半角の x で書いてください"
+                      errors.append(f"セルフチェックのチェック済み項目が{checked}個です。{min_checked}個以上必要です(テンプレートの項目を消さないでください){hint}")
+
+          # 4. サイズ: 警告のみ(統合PRは大きくてよい)。ラベルの境界は 100/400/1000 行で固定
+          size = "size/S" if lines <= 100 else "size/M" if lines <= 400 else "size/L" if lines <= 1000 else "size/XL"
+          if lines > warn_lines:
+              warnings.append(f"変更が{lines}行あります。{warn_lines}行以下に分けられないか検討してください(統合PRは例外)")
+
+          for w in warnings:
+              print(f"::warning::{w}")
+          for e in errors:
+              print(f"::error::{e}")
+
+          with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a", encoding="utf-8") as f:
+              f.write("## PR規約チェック\n\n")
+              f.write("\n".join(f"- ❌ {e}" for e in errors) or "- ✅ 規約どおり")
+              f.write("\n" + "".join(f"- ⚠️ {w}\n" for w in warnings))
+          with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a", encoding="utf-8") as f:
+              f.write(f"type={pr_type}\nsize={size}\n")
+
+          sys.exit(1 if errors else 0)
+          PY
+
+      - name: ラベル付け(種類・サイズ)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TYPE: ${{ steps.conv.outputs.type }}
+          PR_SIZE: ${{ steps.conv.outputs.size }}
+        run: |
+          # 今の型・サイズと違う型ラベル・サイズラベルを外してから、今のものを付ける(REST API を使う)
+          for l in feat fix docs refactor test chore ci size/S size/M size/L size/XL; do
+            if [ "$l" != "$PR_TYPE" ] && [ "$l" != "$PR_SIZE" ]; then
+              gh api -X DELETE "repos/$REPO/issues/$PR_NUMBER/labels/${l//\//%2F}" >/dev/null 2>&1 || true
+            fi
+          done
+          args=()
+          [ -n "$PR_TYPE" ] && args+=(-f "labels[]=$PR_TYPE")
+          [ -n "$PR_SIZE" ] && args+=(-f "labels[]=$PR_SIZE")
+          if [ "${#args[@]}" -gt 0 ] && ! gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" "${args[@]}" >/dev/null; then
+            echo "::warning::ラベルを付けられませんでした。ラベルが作られているか(scripts/sync_labels.sh)、権限が足りているかを確かめてください"
+          fi
