@@ -1,0 +1,62 @@
+# 再利用ワークフロー: Node.js プロジェクトの lint・テスト・ビルド
+# 呼び出し側: jobs.ci.uses: aikuwahara/.github/.github/workflows/node-ci.yml@v1
+# 外部のアクションはタグではなくコミットSHAで固定する(更新は Dependabot が PR で出す)
+name: node-ci
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: package.json のあるディレクトリ(リポジトリの直下からの相対パス)
+        type: string
+        default: "."
+      node-version:
+        description: setup-node に渡すバージョン(既定は最新のLTS)
+        type: string
+        default: "lts/*"
+      lint-command:
+        description: lint のコマンド
+        type: string
+        default: "npm run lint"
+      test-command:
+        description: テストのコマンド
+        type: string
+        default: "npm test"
+      build-command:
+        description: ビルドのコマンド。空ならビルドを省略する
+        type: string
+        default: ""
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+      - name: 依存のインストール(package-lock.json どおり)
+        run: npm ci
+      - name: lint
+        env:
+          CMD: ${{ inputs.lint-command }}
+        run: bash -eo pipefail -c "$CMD"
+      - name: テスト
+        env:
+          CMD: ${{ inputs.test-command }}
+        run: bash -eo pipefail -c "$CMD"
+      - name: ビルド
+        if: ${{ inputs.build-command != '' }}
+        env:
+          CMD: ${{ inputs.build-command }}
+        run: bash -eo pipefail -c "$CMD"

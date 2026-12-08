@@ -1,0 +1,11 @@
+{
+  "name": "fixture-node",
+  "version": "0.0.0",
+  "private": true,
+  "description": "node-ci.yml の動作確認用(依存なし)",
+  "scripts": {
+    "lint": "node --check index.js",
+    "test": "node --test"
+  },
+  "type": "module"
+}

@@ -10,12 +10,78 @@ aikuwahara の全リポジトリで共通に使う規約・PRテンプレート�
 | [pull_request_template.md](pull_request_template.md) | 既定のPRテンプレート(自前のテンプレートを持たないリポジトリに適用される) |
 | [CLAUDE.md](CLAUDE.md) | このリポジトリで作業するAIエージェントへの指示(AGENTS.md はそのリンク) |
 | `.github/workflows/pr-conventions.yml` | PRのタイトル・ブランチ名・本文・サイズを検査する再利用ワークフロー |
-| `.github/workflows/self.yml` | このリポジトリ自身のPRの検査とテスト |
+| `.github/workflows/node-ci.yml` / `python-ci.yml` | lint・テストの再利用ワークフロー(Node.js / Python + uv) |
+| `.github/workflows/self.yml` | このリポジトリ自身のPRの検査とテスト(共通CIの自己テストを含む) |
 | `tests/test_pr_conventions.py` | 規約チェックのテスト |
 | [labels.json](labels.json) + `scripts/sync_labels.sh` | 共通ラベルと、その反映スクリプト |
 | `rulesets/` + `scripts/apply_repo_settings.sh` | main とタグの保護ルール、マージ方法などの設定と、その反映スクリプト |
 | `.github/release.yml` | リリースノートを、PRのラベル(型)ごとに分類する設定 |
 | `tests/test_repo_consistency.py` | ラベル・保護ルール・スクリプト・PRテンプレート・規約の文書が食い違っていないかのテスト |
+| `tests/fixtures/` | 共通CIの動作確認用の小さなプロジェクト(依存なし) |
+
+## 各リポジトリからの使い方
+
+規約チェック(すべてのリポジトリ):
+
+```yaml
+# .github/workflows/pr-conventions.yml
+name: pr-conventions
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches: [main, develop]
+permissions:
+  contents: read
+jobs:
+  conventions:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: aikuwahara/.github/.github/workflows/pr-conventions.yml@v1
+    # develop→main の2段構成なら:
+    # with:
+    #   two-stage: true
+```
+
+lint・テスト(Node.js):
+
+```yaml
+# .github/workflows/ci.yml
+name: ci
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: aikuwahara/.github/.github/workflows/node-ci.yml@v1
+    with:
+      build-command: "npm run build"   # 入力: working-directory / node-version / lint-command / test-command / build-command
+```
+
+lint・テスト(Python + uv。既定のコマンドは ruff と pytest を使うので、開発用の依存に入れておく):
+
+```yaml
+# .github/workflows/ci.yml
+name: ci
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: aikuwahara/.github/.github/workflows/python-ci.yml@v1
+    # 入力: working-directory / lint-command / test-command(build-command はない)
+```
+
+必須チェックの名前は、呼び出し側のジョブ名と呼び出し先のジョブ名をつないだ `conventions / check` と `ci / test` になります。ジョブ名を変えたときや CI を置かないときは、設定のスクリプトに `REQUIRED_CHECKS` で実際の名前を渡します(下の「スクリプト」)。
+再利用ワークフローは `v1` タグで参照します。互換性のない変更をしたら `v2` を切ります。
 
 ## スクリプト
 

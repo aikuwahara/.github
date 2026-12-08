@@ -16,6 +16,8 @@ aikuwahara の全リポジトリで共通に使う、規約・PRテンプレー�
 | PR規約チェックのテスト(判定のケースと、ワークフローの書き方の静的検査) | `python3 -I tests/test_pr_conventions.py` |
 | ラベル・保護ルール・スクリプトの整合(スクリプトは dry-run で動かす) | `python3 -I tests/test_repo_consistency.py` |
 | シェルの構文 | `bash -n scripts/sync_labels.sh && bash -n scripts/apply_repo_settings.sh` |
+| 共通CIの自己テスト(Node.js) | 一時ディレクトリに `tests/fixtures/node` を写し、そこで `npm ci && npm run lint && npm test`(リポジトリの中に node_modules を作らない) |
+| 共通CIの自己テスト(Python) | 一時ディレクトリに `tests/fixtures/python` を写し、そこで `UV_LOCKED=1 uv sync --locked && uv run python -m compileall -q src && uv run python -m unittest discover -s tests` |
 
 ## 構成
 
@@ -24,7 +26,9 @@ CONVENTIONS.md                        … 規約の正本(全リポジトリ共�
 TOOLS.md                              … 用途ごとに使う道具の台帳
 pull_request_template.md              … 既定のPRテンプレート。見出しと項目数は pr-conventions.yml と揃える(テストで検査)
 .github/workflows/pr-conventions.yml  … PRのタイトル・ブランチ名・本文・サイズを検査する再利用ワークフロー
-.github/workflows/self.yml            … このリポジトリ自身のPRの検査とテスト
+.github/workflows/node-ci.yml         … Node.js の lint・テスト・ビルドの再利用ワークフロー
+.github/workflows/python-ci.yml       … Python(uv)の lint・テストの再利用ワークフロー(uv.lock が古ければ失敗する)
+.github/workflows/self.yml            … このリポジトリ自身のPRの検査とテスト(共通CIの自己テストを含む)
 .github/dependabot.yml                … 外部アクションの更新(公開から7日待つ)
 .github/release.yml                   … リリースノートの分類(PRのラベルごと)
 labels.json                           … 共通ラベル。pr-conventions.yml が付けるラベル名と揃える
@@ -34,6 +38,7 @@ scripts/sync_labels.sh                … labels.json を各リポジトリへ�
 scripts/apply_repo_settings.sh        … ruleset・マージ方法・Actions の権限・セキュリティ更新を揃える(既定は dry-run。必須チェック名は REQUIRED_CHECKS で置き換える)
 tests/test_pr_conventions.py          … pr-conventions.yml に埋め込んだスクリプトを取り出して実行するテスト
 tests/test_repo_consistency.py        … ラベル・ruleset・release.yml・スクリプト・PRテンプレート・規約の文書の食い違いを調べるテスト
+tests/fixtures/{node,python}/         … 共通CIの動作確認用の、依存のない小さなプロジェクト
 ```
 
 ## 作業ルール
@@ -55,7 +60,7 @@ tests/test_repo_consistency.py        … ラベル・ruleset・release.yml・�
 - 判定のロジックを変えたら、`tests/test_pr_conventions.py` にケースを足し、CONVENTIONS.md の記述も同じPRで直す
 - 再利用ワークフローは、呼び出し側から `v1` タグで参照される。入力の削除や判定の厳格化など互換性を壊す変更は `v2` を切る。影響を受けるリポジトリは、PR本文には件数だけを書き、名前は書かない
 - スクリプトは `APPLY=1` を付けない限り何も変えない。`APPLY=1` での実行と ruleset の作成・変更は、オーナーの明示の指示があるときだけ行う。ruleset の無効化は、指示があってもAIはしない(オーナーが行う)
-- このリポジトリの必須チェックは `conventions / check` と `ci` で、ほかのリポジトリの `ci / test` とは名前が違う。設定を入れるときは、次のコマンドをそのまま使う。`REQUIRED_CHECKS` は既定への追加ではなく置き換えなので、チェックを増やすときも全部の名前を書く(テストで self.yml のジョブと照合している。付け忘れるとスクリプトが止まる)
-  - `REQUIRED_CHECKS="conventions / check,ci" APPLY=1 scripts/apply_repo_settings.sh aikuwahara/.github --version-tags`
+- このリポジトリの必須チェックは `conventions / check`、`ci`、`node-ci-selftest / test`、`python-ci-selftest / test` で、ほかのリポジトリの `ci / test` とは名前が違う。設定を入れるときは、次のコマンドをそのまま使う。`REQUIRED_CHECKS` は既定への追加ではなく置き換えなので、チェックを増やすときも全部の名前を書く(テストで self.yml のジョブと照合している。付け忘れるとスクリプトが止まる)
+  - `REQUIRED_CHECKS="conventions / check,ci,node-ci-selftest / test,python-ci-selftest / test" APPLY=1 scripts/apply_repo_settings.sh aikuwahara/.github --version-tags`
 - 必須チェックを増やす・名前を変えるときは、そのジョブを足したPRのCIで実際のチェック名が報告され、成功したのを確かめてから、マージの前にそのPRのブランチでこのコマンドを入れ直す(そのPR自身にも新しいチェックが効く)。そのとき開いているほかのPRは、新しいジョブを持たないので、main を取り込むまでマージできなくなる
 - `v1` を新しいリリースへ動かすのは、オーナーがタグの ruleset(protect-version-tags)を一時的に無効にして行い、終わったらすぐ有効に戻す。リリースを作るのは `vX.Y.Z` のタグだけで、`v1` には作らない

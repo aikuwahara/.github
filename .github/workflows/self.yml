@@ -39,3 +39,16 @@ jobs:
           for f in scripts/*.sh; do
             bash -n "$f"
           done
+
+  # 共通CIが実際に動くことを、依存のない小さなプロジェクトで確かめる
+  node-ci-selftest:
+    uses: ./.github/workflows/node-ci.yml
+    with:
+      working-directory: tests/fixtures/node
+
+  python-ci-selftest:
+    uses: ./.github/workflows/python-ci.yml
+    with:
+      working-directory: tests/fixtures/python
+      lint-command: "uv run python -m compileall -q src"
+      test-command: "uv run python -m unittest discover -s tests"
