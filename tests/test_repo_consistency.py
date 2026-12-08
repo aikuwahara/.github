@@ -318,5 +318,51 @@ check(code == 2, "apply_repo_settings.sh は不明なオプションを拒否す
 code, _ = script_dry_run("scripts/apply_repo_settings.sh", "example")
 check(code == 2, "apply_repo_settings.sh は <owner>/<name> 以外を拒否する")
 
+# PRテンプレートと規約の文書(テンプレートと検査スクリプトの食い違いを防ぐ)
+if os.path.exists(os.path.join(ROOT, "pull_request_template.md")):
+    import tempfile
+    import textwrap
+
+    script = textwrap.dedent(re.search(r"python3 - <<'PY'\n(.*?)\n[ \t]*PY\n", wf, re.S).group(1))
+    sections = re.findall(r'"([^"]+)"', re.search(r"SECTIONS = \((.*?)\)", script).group(1))
+    min_default = int(re.search(r"min-checked-items:\n(?:.*\n)*?\s+default: (\d+)", wf).group(1))
+    template = read("pull_request_template.md")
+    visible = re.sub(r"<!--.*?-->", "", template, flags=re.S)
+    check(re.findall(r"^## (.+)$", visible, re.M) == sections, f"テンプレートの見出しが検査の必須見出しと同じ順で一致する({sections})")
+    items = re.findall(r"^- \[ \] ", visible, re.M)
+    check(len(items) == min_default, f"テンプレートのセルフチェックは {len(items)} 項目で、min-checked-items の既定 {min_default} と一致する")
+
+    def judge(body):
+        with tempfile.TemporaryDirectory() as d:
+            env = {"PATH": os.environ.get("PATH", ""), "PR_TITLE": "feat: テンプレートを試す", "PR_BODY": body,
+                   "HEAD_REF": "feat/try", "BASE_REF": "main", "PR_AUTHOR": "aikuwahara", "ADDITIONS": "1",
+                   "DELETIONS": "0", "GITHUB_OUTPUT": os.path.join(d, "o"), "GITHUB_STEP_SUMMARY": os.path.join(d, "s")}
+            return subprocess.run([sys.executable, "-I", "-c", script], env=env, capture_output=True, text=True, cwd=d).returncode
+
+    filled = template.replace("- [ ]", "- [x]").replace("\n-\n", "\n- 書いた\n").replace(
+        "## 問題\n", "## 問題\n困っていた\n", 1)
+    check(judge(template) == 1, "何も書いていないテンプレートのままでは検査に落ちる")
+    check(judge(filled) == 0, "テンプレートを埋めて全項目をチェックすれば検査に通る")
+
+    conventions = read("CONVENTIONS.md")
+    template_url = "https://github.com/aikuwahara/.github/blob/main/pull_request_template.md"
+    check(template_url in conventions and template_url in wf and os.path.exists(os.path.join(ROOT, template_url.rsplit("/", 1)[1])),
+          "CONVENTIONS.md と検査のエラー文が、実在する既定のテンプレートの場所を示している")
+    check(all(f"`{t}`" in conventions for t in types), "CONVENTIONS.md がすべての型を挙げている")
+    check(all(f"`## {s}`" in conventions for s in sections), "CONVENTIONS.md がすべての見出しを挙げている")
+    check(f"既定のテンプレートは{min_default}項目" in conventions, f"CONVENTIONS.md の項目数の記述が {min_default} と一致する")
+    check(all(f"`{n}`" in conventions for n in ("needs-decision", "integration")), "CONVENTIONS.md がラベルの使い方を書いている")
+    check("dependabot[bot]" in conventions and "dependabot[bot]" in wf, "Dependabot の免除が文書と検査の両方にある")
+    check("private リポジトリの名前や中身" in template, "PRテンプレートのセルフチェックに、private リポジトリの名前や中身を含めない項目がある")
+    check("REQUIRED_CHECKS" in conventions, "CONVENTIONS.md が必須チェック名の置き換え(REQUIRED_CHECKS)を書いている")
+    migration = "1段構成から2段構成への移行"
+    sec12 = conventions.split("## 12.", 1)[-1]
+    check("タイトル" in sec12 and "ブランチ名" in sec12 and "フォーク" in sec12,
+          "§12 に、タイトル・ブランチ名・フォークに入った場合の扱いがある")
+    check("git tag v1 'v1.0.0^{commit}'" in conventions and "git tag -f v1 'vX.Y.Z^{commit}'" in conventions and "protect-version-tags を一時的に無効" in conventions,
+          "§7 に、v1 の作り方と動かし方がある")
+    check(f"(README.md#{migration})" in conventions and f"\n### {migration}\n" in read("README.md"),
+          "CONVENTIONS.md が示す、1段構成から2段構成への移行の手順が README にある")
+
 print(f"\n{'OK' if not failures else 'NG'}: 失敗 {len(failures)} 件")
 sys.exit(1 if failures else 0)
