@@ -2,6 +2,7 @@
 
 この文書が規約の正本です。各リポジトリの CLAUDE.md はここを参照します。
 規約はできるだけCIで検査します。「検査」の列が「CI」のものは、守られていないとPRのチェックが失敗します。
+新しいリポジトリに入れる手順と雛形は [templates/](templates/README.md) にあります。
 
 ## 1. コミットとPRのタイトル
 
@@ -71,7 +72,7 @@
 
 - **Dependabot に固定**する(GitHub に組み込み済みで、追加のアプリが要らない)
 - 公開から待つ日数(cooldown): パッチ3日・マイナー7日・メジャー14日。GitHub Actions は7日
-- `dependabot.yml` では必ず `commit-message.prefix` を付ける(通常は `chore(deps)`、GitHub Actions は `ci(deps)`)。付けないと、PRのタイトルが型の規約に合わずCIが落ちる
+- `dependabot.yml` では必ず `commit-message.prefix` を付ける(通常は `chore(deps)`、GitHub Actions は `ci(deps)`)。付けないと、PRのタイトルが型の規約に合わずCIが落ちる。雛形: [npm](templates/repo/.github/dependabot.npm.yml) / [uv](templates/repo/.github/dependabot.uv.yml)
 - Dependabot のPRは、タイトルと本文を Dependabot が自動で作るので、件名の日本語・文字数と本文の検査を免除する(型とブランチ名は検査する)。免除するのは `dependabot[bot]` だけ
 - セキュリティ更新は待たない(cooldown は通常の更新にだけ効く)。セキュリティ更新は `scripts/apply_repo_settings.sh` で有効にする
 - 更新のPRもふつうのPRと同じく、CIが通ってからオーナーがマージする(自動マージはしない)
@@ -80,7 +81,7 @@
 
 - 版は `vMAJOR.MINOR.PATCH`。アプリやツールは、最初の公開を `v0.1.0` とする
 - 再利用ワークフローを提供する aikuwahara/.github だけは `v1.0.0` から始め、呼び出し側が参照するメジャータグ `v1` を、互換性のある最新のリリースに合わせる
-- 節目(機能のまとまり・公開・大きな変更)で `gh release create vX.Y.Z --generate-notes` を実行し、タグとリリースノートを一度に作る。分類は各リポジトリの `.github/release.yml` で、PRのラベル(型)ごとに分ける
+- 節目(機能のまとまり・公開・大きな変更)で `gh release create vX.Y.Z --generate-notes` を実行し、タグとリリースノートを一度に作る。分類は各リポジトリの `.github/release.yml` で、PRのラベル(型)ごとに分ける([雛形](templates/repo/.github/release.yml))
 - `vX.Y.Z` のタグは `gh release create` に作らせ、先に `git tag` で打たない(GitHub にすでにあるタグはそのまま使われ、`--target` は無視される。push していないタグが手元にあると、gh は止まるか、`--target` を付けた場合は別のタグを作る)
 - aikuwahara/.github の `v*` タグは ruleset(protect-version-tags)で削除と付け替えを禁止している(新しく作ることは止めない)。メジャータグ `v1` にはリリースを作らない
   - 作る: `v1.0.0` のリリースを作った後に `git fetch origin --tags && git tag v1 'v1.0.0^{commit}' && git push origin refs/tags/v1`
@@ -107,7 +108,7 @@
 
 ## 10. CLAUDE.md
 
-- 各リポジトリの直下に置く。AGENTS.md は CLAUDE.md へのシンボリックリンクにする(どのAIツールでも同じものを読む)
+- 各リポジトリの直下に置く([雛形](templates/repo/CLAUDE.md))。AGENTS.md は CLAUDE.md へのシンボリックリンクにする(どのAIツールでも同じものを読む)
 - 書くこと: 概要、検証コマンド(完了条件)、構成、この規約への参照とそのリポジトリ固有の決まり、作業ルール(少なくとも「PRのマージはオーナーの明示の指示があるまでしない」)
 - 200行以内を目安にし、詳しい設計は `docs/` に分ける
 - コードの変更と同じPRで更新する(CIでは確かめられないので、セルフチェックの項目で確認する)

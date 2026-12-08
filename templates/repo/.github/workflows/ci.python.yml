@@ -1,0 +1,20 @@
+# lint・テスト(Python + uv)。リポジトリに置くときは .github/workflows/ci.yml に改名する
+# 既定のコマンドは ruff と pytest を使うので、開発用の依存に入れておく(uv add --dev ruff pytest)
+name: ci
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: aikuwahara/.github/.github/workflows/python-ci.yml@v1
