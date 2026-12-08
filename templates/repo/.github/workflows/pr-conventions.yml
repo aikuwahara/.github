@@ -1,0 +1,24 @@
+# PRのタイトル・ブランチ名・本文・サイズを検査する(規約は aikuwahara/.github の CONVENTIONS.md)
+name: pr-conventions
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conventions-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  conventions:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: aikuwahara/.github/.github/workflows/pr-conventions.yml@v1
+    # develop→main の2段構成なら、作業ブランチから main への直接のPRを止める:
+    # with:
+    #   two-stage: true

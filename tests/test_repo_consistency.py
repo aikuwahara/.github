@@ -364,5 +364,62 @@ if os.path.exists(os.path.join(ROOT, "pull_request_template.md")):
     check(f"(README.md#{migration})" in conventions and f"\n### {migration}\n" in read("README.md"),
           "CONVENTIONS.md が示す、1段構成から2段構成への移行の手順が README にある")
 
+# 新しいリポジトリ向けの雛形
+TEMPLATES = os.path.join(ROOT, "templates", "repo")
+if os.path.isdir(TEMPLATES):
+    tpl_workflows = sorted(os.listdir(os.path.join(TEMPLATES, ".github", "workflows")))
+    for name in tpl_workflows:
+        text = read(os.path.join("templates", "repo", ".github", "workflows", name))
+        refs = re.findall(r"uses:\s*aikuwahara/\.github/\.github/workflows/([\w.-]+)@(\S+)", text)
+        check(bool(refs) and all(os.path.exists(os.path.join(ROOT, ".github", "workflows", f)) and ref == "v1" for f, ref in refs),
+              f"雛形 {name} は、このリポジトリに実在する再利用ワークフローを @v1 で呼ぶ")
+        job = "conventions" if name == "pr-conventions.yml" else "ci"
+        check(re.search(rf"^  {job}:\n", text, re.M) is not None, f"雛形 {name} のジョブ名は {job}(必須チェック名 {job} / … になる)")
+    for name in ("dependabot.npm.yml", "dependabot.uv.yml"):
+        text = read(os.path.join("templates", "repo", ".github", name))
+        entries = re.split(r"^  - package-ecosystem:", text, flags=re.M)[1:]
+        prefixes = [re.search(r'prefix: "([^"]+)"', e) for e in entries]
+        check(len(entries) == 2 and all("cooldown:" in e and "default-days:" in e for e in entries),
+              f"雛形 {name} のすべての更新に cooldown がある")
+        check(all(p and re.fullmatch(r"(%s)\(deps\)" % "|".join(types), p.group(1)) for p in prefixes),
+              f"雛形 {name} のすべての更新に、規約の型を使った commit-message.prefix がある")
+    check(read("templates/repo/.github/release.yml") == read(".github/release.yml"), "雛形の release.yml は、このリポジトリの release.yml と同じ")
+    claude_tpl = read("templates/repo/CLAUDE.md")
+    check("PRのマージは、オーナーの明示の指示があるまで行わない" in claude_tpl and "CONVENTIONS.md" in claude_tpl,
+          "雛形の CLAUDE.md に、マージ禁止の決まりと規約への参照がある")
+    check(template_url in claude_tpl and "gh pr create --body-file" in claude_tpl and "application/vnd.github.raw+json" in claude_tpl,
+          "雛形の CLAUDE.md に、既定のテンプレートの場所と、写して --body-file で出す手順がある")
+    readme_tpl = read("templates/repo/README.md")
+    check(all(f"## {s}" in readme_tpl for s in ("何か", "なぜ作ったか", "できること", "使い方", "構成", "今後")),
+          "雛形の README に、何か/なぜ作ったか/できること/使い方/構成/今後 の節がある")
+    public_rule = "公開のPR・issue・コミットに、private リポジトリの名前や中身、ローカルのパス・ユーザー名・マシン名を書かない"
+    check(public_rule in claude_tpl and public_rule in read("CLAUDE.md"), "雛形の CLAUDE.md に、このリポジトリと同じ公開範囲の決まりがある")
+    check("60字以内、末尾に句点なし" in claude_tpl, "雛形の CLAUDE.md に、CIが検査するタイトルの制約(60字以内・句点なし)がある")
+    check("| 動作確認 |" not in claude_tpl and "format:check" in read("templates/repo/.github/workflows/ci.node.yml"),
+          "雛形の完了条件は CI と同じものだけ(Node の CI はフォーマットも確かめ、終わらない動作確認は表に入れない)")
+    guide = read("templates/README.md")
+    steps = guide.split("\n## 手順\n", 1)[-1]
+    check("--default-branch develop" in steps and "--target main" in steps and "two-stage: true" in steps,
+          "導入手順の手順に、2段構成の既定ブランチの切り替え、two-stage: true、main へのタグの打ち方がある")
+    check("--add-readme" in guide and "origin/main:refs/heads/develop" in guide,
+          "導入手順の前提に、main の最初のコミットの作り方があり、develop は GitHub 上の main から作る")
+    check(before(steps, "scripts/apply_repo_settings.sh", "そのPRをオーナーがマージする") and "REQUIRED_CHECKS" in steps,
+          "導入手順では、設定(必須チェック名の渡し方を含む)を最初のPRのマージより前に入れる")
+    hints = guide + "".join(read(os.path.join("templates", "repo", ".github", n)) for n in ("dependabot.npm.yml", "dependabot.uv.yml"))
+    check(not re.search(r"target-branch[^\n]*を足す", hints), "雛形と導入手順に、target-branch を足す指示がない(セキュリティ更新に設定が効かなくなるため)")
+    tpl_with = re.findall(r"^      ([a-z-]+): (.+?)(?:\s+#.*)?$", read("templates/repo/.github/workflows/ci.node.yml"), re.M)
+    readme_node = read("README.md").split("node-ci.yml@v1", 1)[1].split("```", 1)[0]
+    check(tpl_with and all(f"{k}: {v}" in readme_node for k, v in tpl_with),
+          "README の Node.js の呼び出し例が、雛形の ci.node.yml と同じ with: を使う")
+    check("--repo <owner/repo>" in steps and "--clone" in guide and "REQUIRED_CHECKS=\"conventions / check,ci / test\"" in steps,
+          "導入手順で gh の対象リポジトリを指定し、コードのないリポジトリの手順がある")
+    check("マージを指示されたときの方法" in claude_tpl and "スクワッシュ" in claude_tpl and "マージコミット" in claude_tpl,
+          "雛形の CLAUDE.md に、マージを指示されたときの方法がある")
+    releases = [l for l in steps.splitlines() if "gh release create" in l]
+    check(len(releases) >= 2 and all("--repo <owner/repo>" in l for l in releases), "導入手順の gh release create は、どれも対象リポジトリを指定する")
+    linked = re.findall(r"\]\((repo/[^)]+)\)", guide)
+    check(all(os.path.exists(os.path.join(ROOT, "templates", p)) for p in linked) and len(linked) >= 6,
+          f"導入手順のリンク先がすべて実在する({len(linked)} 件)")
+
 print(f"\n{'OK' if not failures else 'NG'}: 失敗 {len(failures)} 件")
 sys.exit(1 if failures else 0)

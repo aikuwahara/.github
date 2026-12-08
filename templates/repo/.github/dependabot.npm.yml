@@ -1,0 +1,35 @@
+# Node.js のリポジトリ用。置くときは .github/dependabot.yml に改名する
+# develop→main の2段構成でも target-branch は書かない(既定ブランチを develop にしておけば、更新はすべて develop に向く。
+# target-branch を書くと、セキュリティ更新にこの設定(commit-message.prefix など)が効かなくなる)
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 3
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "chore"]
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    labels: ["dependencies", "ci"]
+    commit-message:
+      prefix: "ci(deps)"

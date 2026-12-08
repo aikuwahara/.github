@@ -18,8 +18,11 @@ aikuwahara の全リポジトリで共通に使う規約・PRテンプレート�
 | `.github/release.yml` | リリースノートを、PRのラベル(型)ごとに分類する設定 |
 | `tests/test_repo_consistency.py` | ラベル・保護ルール・スクリプト・PRテンプレート・規約の文書が食い違っていないかのテスト |
 | `tests/fixtures/` | 共通CIの動作確認用の小さなプロジェクト(依存なし) |
+| [templates/](templates/README.md) | 新しいリポジトリへの導入手順と雛形 |
 
 ## 各リポジトリからの使い方
+
+新しいリポジトリに入れるときは [templates/README.md](templates/README.md) の手順に従ってください。呼び出し部分だけを抜き出すと次のとおりです。
 
 規約チェック(すべてのリポジトリ):
 
@@ -58,8 +61,10 @@ permissions:
 jobs:
   ci:
     uses: aikuwahara/.github/.github/workflows/node-ci.yml@v1
-    with:
-      build-command: "npm run build"   # 入力: working-directory / node-version / lint-command / test-command / build-command
+    with:   # 入力: working-directory / node-version / lint-command / test-command / build-command
+      lint-command: "npm run lint && npm run format:check"
+      test-command: "npm test"
+      build-command: "npm run build"
 ```
 
 lint・テスト(Python + uv。既定のコマンドは ruff と pytest を使うので、開発用の依存に入れておく):

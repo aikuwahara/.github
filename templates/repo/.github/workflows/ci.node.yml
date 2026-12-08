@@ -1,0 +1,23 @@
+# lint・テスト・ビルド(Node.js)。リポジトリに置くときは .github/workflows/ci.yml に改名する
+name: ci
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: aikuwahara/.github/.github/workflows/node-ci.yml@v1
+    with:
+      lint-command: "npm run lint && npm run format:check"   # CLAUDE.md の完了条件の lint とフォーマット
+      test-command: "npm test"
+      build-command: "npm run build"

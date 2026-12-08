@@ -39,6 +39,8 @@ scripts/apply_repo_settings.sh        … ruleset・マージ方法・Actions �
 tests/test_pr_conventions.py          … pr-conventions.yml に埋め込んだスクリプトを取り出して実行するテスト
 tests/test_repo_consistency.py        … ラベル・ruleset・release.yml・スクリプト・PRテンプレート・規約の文書の食い違いを調べるテスト
 tests/fixtures/{node,python}/         … 共通CIの動作確認用の、依存のない小さなプロジェクト
+templates/README.md                   … 新しいリポジトリへの導入手順
+templates/repo/                       … 各リポジトリに置く雛形(CLAUDE.md・README・呼び出し側のワークフロー・dependabot・release.yml)
 ```
 
 ## 作業ルール
@@ -58,6 +60,7 @@ tests/fixtures/{node,python}/         … 共通CIの動作確認用の、依存
 - 本文の読み方(見出し・チェック項目・コードブロック)は GitHub の表示に合わせる。判定を変えたら、合成した本文を GitHub の描画API(`gh api -X POST markdown -f mode=gfm -F text=@<ファイル>`)で描画した結果と比べ、そのケースをテストに足す。描画APIには、リポジトリの中身や実在のPR本文を送らない。続けて呼ぶときは1秒に1回ほどに抑える(並列で呼ぶと二次レート制限にかかる)
 - PRのタイトル・本文・ブランチ名は `run:` に式で埋め込まず、環境変数で渡す(スクリプトインジェクション対策)。テストで検査している
 - 判定のロジックを変えたら、`tests/test_pr_conventions.py` にケースを足し、CONVENTIONS.md の記述も同じPRで直す
+- 再利用ワークフローの入力やジョブ名を変えたら、`templates/repo/` の雛形と README の呼び出し例も同じPRで直す(雛形はテストで検査している)
 - 再利用ワークフローは、呼び出し側から `v1` タグで参照される。入力の削除や判定の厳格化など互換性を壊す変更は `v2` を切る。影響を受けるリポジトリは、PR本文には件数だけを書き、名前は書かない
 - スクリプトは `APPLY=1` を付けない限り何も変えない。`APPLY=1` での実行と ruleset の作成・変更は、オーナーの明示の指示があるときだけ行う。ruleset の無効化は、指示があってもAIはしない(オーナーが行う)
 - このリポジトリの必須チェックは `conventions / check`、`ci`、`node-ci-selftest / test`、`python-ci-selftest / test` で、ほかのリポジトリの `ci / test` とは名前が違う。設定を入れるときは、次のコマンドをそのまま使う。`REQUIRED_CHECKS` は既定への追加ではなく置き換えなので、チェックを増やすときも全部の名前を書く(テストで self.yml のジョブと照合している。付け忘れるとスクリプトが止まる)
