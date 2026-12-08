@@ -575,7 +575,7 @@ jobs:
                           hint = "。「[x]」の後ろに空白と文字がない行は、GitHub ではチェック項目になりません"
                       elif re.search(r"^[ \t]*(?:[-*+]|[0-9]+[.)])[ \t]+(?:\[[ｘＸ　]\]|［[ xXｘＸ　]］)", body, re.M):
                           hint = "。「[x]」は、半角の角かっこと半角の x で書いてください"
-                      errors.append(f"セルフチェックのチェック済み項目が{checked}個です。{min_checked}個以上必要です(テンプレートの項目を消さないでください){hint}")
+                      errors.append(f"セルフチェックのチェック済み項目が{checked}個です。{min_checked}個以上必要です(既定のテンプレート https://github.com/aikuwahara/.github/blob/main/pull_request_template.md の項目を消さずに、すべてチェックしてください){hint}")
 
           # 4. サイズ: 警告のみ(統合PRは大きくてよい)。ラベルの境界は 100/400/1000 行で固定
           size = "size/S" if lines <= 100 else "size/M" if lines <= 400 else "size/L" if lines <= 1000 else "size/XL"

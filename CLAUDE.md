@@ -1,6 +1,7 @@
 # CLAUDE.md
 
 AIエージェント(Claude Code / Codex など)がこのリポジトリで作業するときの指示書です。AGENTS.md はこのファイルへのリンクです。
+規約の正本は [CONVENTIONS.md](CONVENTIONS.md) です。作業の前に読んでください。ここには、このリポジトリ固有のことと要点だけを書きます。
 
 ## 概要
 
@@ -19,6 +20,9 @@ aikuwahara の全リポジトリで共通に使う、規約・PRテンプレー�
 ## 構成
 
 ```
+CONVENTIONS.md                        … 規約の正本(全リポジトリ共通)
+TOOLS.md                              … 用途ごとに使う道具の台帳
+pull_request_template.md              … 既定のPRテンプレート。見出しと項目数は pr-conventions.yml と揃える(テストで検査)
 .github/workflows/pr-conventions.yml  … PRのタイトル・ブランチ名・本文・サイズを検査する再利用ワークフロー
 .github/workflows/self.yml            … このリポジトリ自身のPRの検査とテスト
 .github/dependabot.yml                … 外部アクションの更新(公開から7日待つ)
@@ -29,7 +33,7 @@ rulesets/version-tags.json            … v* タグの削除・付け替えを�
 scripts/sync_labels.sh                … labels.json を各リポジトリへ反映する(既定は dry-run)
 scripts/apply_repo_settings.sh        … ruleset・マージ方法・Actions の権限・セキュリティ更新を揃える(既定は dry-run。必須チェック名は REQUIRED_CHECKS で置き換える)
 tests/test_pr_conventions.py          … pr-conventions.yml に埋め込んだスクリプトを取り出して実行するテスト
-tests/test_repo_consistency.py        … ラベル・ruleset・release.yml・スクリプトの食い違いを調べるテスト
+tests/test_repo_consistency.py        … ラベル・ruleset・release.yml・スクリプト・PRテンプレート・規約の文書の食い違いを調べるテスト
 ```
 
 ## 作業ルール
@@ -37,7 +41,7 @@ tests/test_repo_consistency.py        … ラベル・ruleset・release.yml・�
 - **PRのマージは、オーナーの明示の指示があるまで行わない。** PRを作るところまでが作業
 - main へ直接pushしない。作業ブランチ → PR
 - ブランチ名は `<型>/<短い説明>`(型: feat / fix / docs / refactor / test / chore / ci)。`claude/…` や `codex/…` の自動名は、push する前に `git branch -m` で変える
-- PRのタイトルは `<型>: <日本語の件名>`(60字以内、末尾に句点なし)。本文は `## 問題` / `## 変更` / `## テスト` / `## セルフチェック` で、どれも空にせず、セルフチェックは全項目チェックする
+- PRのタイトルは `<型>: <日本語の件名>`(60字以内、末尾に句点なし)。本文は pull_request_template.md を写して埋める(`## 問題` / `## 変更` / `## テスト` / `## セルフチェック` のどれも空にせず、セルフチェックは全項目チェックする)。出すときは `gh pr create --body-file`
 - AIが作ったコミットには `Co-Authored-By:` の行を付け、PR本文の末尾に使ったツールを1行で書く
 - force push と、push 済みの履歴の書き換えはしない(まだ push していない作業ブランチの整理はよい)
 - 公開のPR・issue・コミットに、private リポジトリの名前や中身、ローカルのパス・ユーザー名・マシン名を書かない
@@ -48,7 +52,7 @@ tests/test_repo_consistency.py        … ラベル・ruleset・release.yml・�
 - 外部のアクションはコミットSHAで固定し、末尾のコメントに版を書く(`# v7.0.1`)。テストで検査している
 - 本文の読み方(見出し・チェック項目・コードブロック)は GitHub の表示に合わせる。判定を変えたら、合成した本文を GitHub の描画API(`gh api -X POST markdown -f mode=gfm -F text=@<ファイル>`)で描画した結果と比べ、そのケースをテストに足す。描画APIには、リポジトリの中身や実在のPR本文を送らない。続けて呼ぶときは1秒に1回ほどに抑える(並列で呼ぶと二次レート制限にかかる)
 - PRのタイトル・本文・ブランチ名は `run:` に式で埋め込まず、環境変数で渡す(スクリプトインジェクション対策)。テストで検査している
-- 判定のロジックを変えたら、`tests/test_pr_conventions.py` にケースを足す
+- 判定のロジックを変えたら、`tests/test_pr_conventions.py` にケースを足し、CONVENTIONS.md の記述も同じPRで直す
 - 再利用ワークフローは、呼び出し側から `v1` タグで参照される。入力の削除や判定の厳格化など互換性を壊す変更は `v2` を切る。影響を受けるリポジトリは、PR本文には件数だけを書き、名前は書かない
 - スクリプトは `APPLY=1` を付けない限り何も変えない。`APPLY=1` での実行と ruleset の作成・変更は、オーナーの明示の指示があるときだけ行う。ruleset の無効化は、指示があってもAIはしない(オーナーが行う)
 - このリポジトリの必須チェックは `conventions / check` と `ci` で、ほかのリポジトリの `ci / test` とは名前が違う。設定を入れるときは、次のコマンドをそのまま使う。`REQUIRED_CHECKS` は既定への追加ではなく置き換えなので、チェックを増やすときも全部の名前を書く(テストで self.yml のジョブと照合している。付け忘れるとスクリプトが止まる)

@@ -1,9 +1,13 @@
 # .github
 
-aikuwahara の全リポジトリで共通に使う規約・PRテンプレート・CIを置くリポジトリです(準備中)。
+aikuwahara の全リポジトリで共通に使う規約・PRテンプレート・CIを置くリポジトリです。
+規約はできるだけ人の注意に頼らず、CIで検査します。規約の本文は [CONVENTIONS.md](CONVENTIONS.md) です。
 
 | ファイル | 役割 |
 |---|---|
+| [CONVENTIONS.md](CONVENTIONS.md) | 開発規約の正本(コミット・ブランチ・PR・AIの関与・保護・依存更新・リリース・履歴) |
+| [TOOLS.md](TOOLS.md) | 用途ごとに使う道具の台帳 |
+| [pull_request_template.md](pull_request_template.md) | 既定のPRテンプレート(自前のテンプレートを持たないリポジトリに適用される) |
 | [CLAUDE.md](CLAUDE.md) | このリポジトリで作業するAIエージェントへの指示(AGENTS.md はそのリンク) |
 | `.github/workflows/pr-conventions.yml` | PRのタイトル・ブランチ名・本文・サイズを検査する再利用ワークフロー |
 | `.github/workflows/self.yml` | このリポジトリ自身のPRの検査とテスト |
@@ -11,7 +15,7 @@ aikuwahara の全リポジトリで共通に使う規約・PRテンプレート�
 | [labels.json](labels.json) + `scripts/sync_labels.sh` | 共通ラベルと、その反映スクリプト |
 | `rulesets/` + `scripts/apply_repo_settings.sh` | main とタグの保護ルール、マージ方法などの設定と、その反映スクリプト |
 | `.github/release.yml` | リリースノートを、PRのラベル(型)ごとに分類する設定 |
-| `tests/test_repo_consistency.py` | ラベル・保護ルール・スクリプトが食い違っていないかのテスト |
+| `tests/test_repo_consistency.py` | ラベル・保護ルール・スクリプト・PRテンプレート・規約の文書が食い違っていないかのテスト |
 
 ## スクリプト
 
