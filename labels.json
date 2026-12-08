@@ -1,0 +1,17 @@
+[
+  {"name": "feat", "color": "1f883d", "description": "機能の追加・変更"},
+  {"name": "fix", "color": "d1242f", "description": "不具合の修正"},
+  {"name": "docs", "color": "0969da", "description": "文書"},
+  {"name": "refactor", "color": "8250df", "description": "挙動を変えない整理"},
+  {"name": "test", "color": "bf8700", "description": "テスト"},
+  {"name": "chore", "color": "6e7781", "description": "雑務・設定・依存"},
+  {"name": "ci", "color": "0550ae", "description": "CI"},
+  {"name": "dependencies", "color": "0366d6", "description": "依存の更新(Dependabot)"},
+  {"name": "integration", "color": "fb8f44", "description": "履歴ごとの統合。マージコミットで取り込む"},
+  {"name": "needs-decision", "color": "e99695", "description": "オーナーの判断待ち"},
+  {"name": "skip-changelog", "color": "eeeeee", "description": "リリースノートに載せない"},
+  {"name": "size/S", "color": "c2e0c6", "description": "変更100行以下"},
+  {"name": "size/M", "color": "bfdadc", "description": "変更101〜400行"},
+  {"name": "size/L", "color": "f9d0c4", "description": "変更401〜1000行(分割を検討)"},
+  {"name": "size/XL", "color": "e4606d", "description": "変更1001行以上(統合PR以外は分割を検討)"}
+]

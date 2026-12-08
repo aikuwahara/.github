@@ -1,0 +1,17 @@
+# 自動生成リリースノートの分類(PRのラベルで振り分け。型のラベルは pr-conventions が自動で付ける)
+changelog:
+  exclude:
+    labels: [skip-changelog]
+  categories:
+    - title: 新機能
+      labels: [feat]
+    - title: 修正
+      labels: [fix]
+    - title: 依存の更新
+      labels: [dependencies]
+    - title: 文書
+      labels: [docs]
+    - title: 整理・テスト・CI
+      labels: [refactor, test, ci]
+    - title: その他
+      labels: ["*"]

@@ -32,3 +32,10 @@ jobs:
           persist-credentials: false
       - name: PR規約チェックのテスト
         run: python3 -I tests/test_pr_conventions.py
+      - name: ラベル・保護ルール・スクリプトの整合のテスト
+        run: python3 -I tests/test_repo_consistency.py
+      - name: シェルの構文
+        run: |
+          for f in scripts/*.sh; do
+            bash -n "$f"
+          done
