@@ -1,0 +1,6 @@
+[project]
+name = "fixture-python"
+version = "0.0.0"
+description = "python-ci.yml の動作確認用(依存なし)"
+requires-python = ">=3.10"
+dependencies = []

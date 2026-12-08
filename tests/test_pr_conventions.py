@@ -288,7 +288,8 @@ for title, want in (("fix: 直す", "fix"), ("docs: 直す", "docs"), ("add: 直
 
 # --- 静的な検査 -------------------------------------------------------------------------------
 def run_lines(path):
-    """ワークフローの run: に書かれたシェルの行を返す(1行の run と、| のブロック)"""
+    """ワークフローの run: に書かれたシェルの行を返す(1行の run、| や > のブロック、run: の次の行から書いた平文)。
+    defaults: の下の run:(作業ディレクトリなどの設定)はシェルではないので除く"""
     lines = open(path, encoding="utf-8").read().splitlines()
     found, i = [], 0
     while i < len(lines):
@@ -297,6 +298,11 @@ def run_lines(path):
             i += 1
             continue
         indent, rest = len(m.group(1)), m.group(2).strip()
+        parent = next((l for l in reversed(lines[:i]) if l.strip() and not l.lstrip().startswith("#")
+                       and len(l) - len(l.lstrip()) < indent), "")
+        if not rest and re.match(r"\s*defaults:\s*(?:#.*)?$", parent):
+            i += 1
+            continue
         if rest and rest[0] not in "|>":
             found.append((i + 1, rest))
             i += 1
@@ -357,11 +363,12 @@ sizes = list(dict.fromkeys(re.findall(r'"(size/[A-Z]+)"', SCRIPT)))
 if not loop or loop.group(1).split() != types + sizes:
     static_errors.append(f"ラベル付けの手順の一覧が、型 {types} とサイズ {sizes} と一致しない")
 
-# run_lines 自体の確認: 1行の run、| のブロック、run: の次の行から書いた平文のシェルを、どれも拾う
+# run_lines 自体の確認: 1行の run、| のブロック、run: の次の行から書いた平文のシェルを、どれも拾う。defaults.run(設定)は拾わない
 with tempfile.TemporaryDirectory() as d:
     sample = os.path.join(d, "sample.yml")
     with open(sample, "w", encoding="utf-8") as f:
-        f.write("jobs:\n  a:\n    steps:\n      - run: echo one\n      - run: |\n          echo two\n"
+        f.write("defaults:\n  run:\n    working-directory: ${{ inputs.dir }}\n"
+                "jobs:\n  a:\n    steps:\n      - run: echo one\n      - run: |\n          echo two\n"
                 "      - run:\n          echo three\n      - name: x\n        run: echo four\n")
     got = [line.strip() for _, line in run_lines(sample)]
     if got != ["echo one", "echo two", "echo three", "echo four"]:
